@@ -149,6 +149,13 @@ type Settings struct {
 	// Mac's .command file association). This computer's own (KeepOwn):
 	// another computer may not have that terminal.
 	SessionTerminal string `json:"sessionTerminal,omitempty"`
+	// ResumeSkipPermissions is whether a session is resumed skipping its
+	// agent's permission prompts (claude's --dangerously-skip-permissions,
+	// codex's --dangerously-bypass-approvals-and-sandbox, agy's
+	// --dangerously-skip-permissions): the Sessions page's Resume copies
+	// and Open in terminal runs such a command. It is never the default:
+	// the agent stops asking before it writes files or runs commands.
+	ResumeSkipPermissions bool `json:"resumeSkipPermissions,omitempty"`
 	// Currency is what a cost — the Usage page's, the tray panel's, the
 	// TUI's and the CLI's — is shown converted to: usd (its native
 	// currency, list prices being in dollars) or cny, at a live exchange
@@ -2448,6 +2455,7 @@ func (s *Settings) KeepOwn(cur Settings) {
 	s.Name = cur.Name // what this magpie is called
 	s.FetchPrivate = cur.FetchPrivate
 	s.SessionTerminal = cur.SessionTerminal
+	s.ResumeSkipPermissions = cur.ResumeSkipPermissions
 	s.CodexOpen = cur.CodexOpen
 	s.PanelShortcut = cur.PanelShortcut
 	s.RedactModel, s.RedactModelName, s.RedactModelScore = cur.RedactModel, cur.RedactModelName, cur.RedactModelScore

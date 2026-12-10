@@ -31,7 +31,7 @@ var Keys = []string{
 	"theme", "contrast", "accent", "colorblind", "reduceMotion", "noBird", "noSavings", "lang", "uiFont", "codeFont", "fallbackFont",
 	// the tray, the Dock and this computer
 	"tray", "dock", "dockWindow", "dockNever", "lightweight", "gpuRendering", "keepAwake", "keepAwakeDisplay",
-	"noWSLAgents", "sessionTerminal", "signInLinkOnly", "quitNoAsk", "restoreOnQuit", "name",
+	"noWSLAgents", "sessionTerminal", "resumeSkipPermissions", "signInLinkOnly", "quitNoAsk", "restoreOnQuit", "name",
 	// the menu bar's allowance cards
 	"trayUsages", "trayUsage", "trayUsageEvery", "trayNoLogos", "trayAnthropicMark", "trayNoBird", "trayNoNumber", "trayPace", "trayNoCost", "trayWindows",
 	// usage and alerts
@@ -346,6 +346,12 @@ func Merge(body []byte, cur settings.Settings, web bool) (settings.Settings, err
 	// nor whether a quit puts the agents back as they were
 	if _, sent := fields["restoreOnQuit"]; !sent {
 		in.RestoreOnQuit = cur.RestoreOnQuit
+	}
+	// nor whether a session is resumed skipping its agent's permission
+	// prompts, sent by the Sessions settings row alone: a save of the
+	// rest of the page never changes it
+	if _, sent := fields["resumeSkipPermissions"]; !sent {
+		in.ResumeSkipPermissions = cur.ResumeSkipPermissions
 	}
 	// nor what a reply's model name says, which they sent as memberModel:
 	// a change of it is that, and else the name stays as it is (vendor

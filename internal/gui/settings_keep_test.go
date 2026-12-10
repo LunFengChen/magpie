@@ -291,7 +291,8 @@ func TestSettingsSaveKeepsWhatItDoesNotSend(t *testing.T) {
 	// conversations are kept, each sent by its own row alone (wangdepan on X)
 	was.GatewayKeepDays, was.GatewayKeepMB = 45, 2048
 	gpuOn := true
-	was.GPURendering = &gpuOn // Settings > General's Advanced › GPU rendering, sent by that row alone
+	was.GPURendering = &gpuOn        // Settings > General's Advanced › GPU rendering, sent by that row alone
+	was.ResumeSkipPermissions = true // Settings > General's Resume sessions row, sent by that row alone
 	// Settings > Usage's Bark row has its own route (settings/bark)
 	was.BarkServer, was.BarkKey, was.BarkDaily = "https://bark.example.com", "kept", "21:30"
 	// the zones Bark's and an account's own time were set in, by their own

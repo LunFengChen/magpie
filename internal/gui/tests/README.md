@@ -2146,6 +2146,19 @@ Trash lists what went and Restore posts its key; an agent whose sessions
 magpie can't delete (OpenCode) shows no delete. No left-border accent, every
 string in Chinese. Chromium and WebKit, English and Chinese, API faked.
 
+`sessions-resume-notes.test.cjs` checks a session's own note (备注), a
+gateway session's Resume and the skip-permissions mode. A note shows under
+its session's title, is added, edited and blanked away in magpie's own
+dialog from the session's details (sessions/note posts the agent, id and
+what was typed, Enter saving too), and the row's line and the open details
+follow the save without the list being read again; the filter finds a
+session by its note. A session seen only through the gateway has a Resume
+whose command picks it up where its agent keeps it. Settings › General's
+Resume sessions row posts resumeSkipPermissions on its own, and with it on
+every Resume's command — a gateway session's too, and the one the details
+show — is the one that skips the agent's permission prompts; back off, the
+plain ones again. In every language, Chromium and WebKit, API faked.
+
 `sessions-talk.test.cjs` shows a session's conversation and carries a Pi
 session on in oh-my-pi (sxwedo, #845). Show conversation in a session's
 details reads sessions/transcript by agent and id, once, and lists the

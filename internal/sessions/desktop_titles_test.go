@@ -32,9 +32,12 @@ func TestDesktopSessionTitles(t *testing.T) {
 		t.Fatalf("Desktop names without transcripts: got %v, want %v", got, want)
 	}
 	merged := MergeExternal(nil, []ExternalSession{{Agent: "claude-desktop", ID: current}, {Agent: "claude-desktop", ID: prior}, {Agent: "claude", ID: current}, {Agent: "claude-desktop", ID: "missing"}})
+	// a gateway row resumes where its agent keeps the session, and
+	// claude-desktop, which has no CLI of its own, has no resume at all
+	resumes := []string{"", "", "claude --resume " + current, ""}
 	for i, name := range []string{"检查会话标题", "检查会话标题", current, "missing"} {
-		if s := merged[i]; s.Title != name || !s.Gateway || !s.ReadOnly || s.Path != "" || s.Resume != "" {
-			t.Fatalf("gateway row %d: %+v, want title %q and gateway capabilities", i, s, name)
+		if s := merged[i]; s.Title != name || !s.Gateway || !s.ReadOnly || s.Path != "" || s.Resume != resumes[i] {
+			t.Fatalf("gateway row %d: %+v, want title %q and gateway capabilities with resume %q", i, s, name, resumes[i])
 		}
 	}
 	// Desktop's saved title comes first; an absent title keeps the gateway's

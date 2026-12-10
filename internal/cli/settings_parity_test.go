@@ -598,6 +598,7 @@ var notYet = map[string]string{
 	"GET /api/sessions/search":                   U,  // sessions_manage.go
 	"POST /api/sessions/codex-provider":          U,  // sessions_manage.go
 	"POST /api/sessions/delete":                  U,  // sessions_manage.go
+	"POST /api/sessions/note":                    U,  // sessions_manage.go: the user's own line on a session, which no command writes yet
 	"POST /api/sessions/purge":                   U,  // sessions_manage.go
 	"POST /api/sessions/recording":               U,  // sessions_manage.go
 	"POST /api/sessions/relocate-claude":         U,  // sessions_manage.go

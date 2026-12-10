@@ -2,8 +2,8 @@
 // lc on Discord ("只可列出？不可删除？"): Claude Code sessions seen only through
 // magpie's gateway, their own files on another computer, were listed under
 // "No folder" at "0 B" with a note that magpie can't delete them. Now they
-// sit under "Seen through the gateway", say why they can't be resumed,
-// show the size of what magpie recorded of them (nothing when it recorded
+// sit under "Seen through the gateway", say where a Resume of one picks it
+// up, show the size of what magpie recorded of them (nothing when it recorded
 // nothing), and each has a Delete that asks in magpie's own dialog, says
 // what goes and what stays, and moves them to the Trash, where they are
 // marked and the recording's expiry is said. A click leaves the page where
@@ -21,6 +21,7 @@ const A = "0b6f2a4e-8d1c-4f7a-9c3e-2a5d7e9f1b3c", B = "7c1d9e2f-3a4b-4c5d-8e6f-9
 const gw = (id, size, min) => ({
   agent: "claude", id, title: id, start: at(min + 30), last: at(min), input: 4000, output: 300, cache_read: 0, cache_write: 0,
   size, models: [{ model: "deepseek-flash", requests: 3 }], read_only: true, transcript: size > 0, gateway: true, deletable: true,
+  resume: "claude --resume " + id, resume_skip: "claude --dangerously-skip-permissions --resume " + id,
 });
 const DIR = "~/Library/Application Support/magpie/trash/sessions";
 
@@ -61,8 +62,8 @@ function serve(lang, calls) {
 
 const KEYS = {
   seen: "Seen through the gateway",
-  note: "These {agent} sessions were seen only through magpie's gateway: {agent}'s own files of them aren't on this computer (it may run on another one, in a container or with another config folder), so they can't be resumed here. Delete takes one off this list and moves any conversation magpie recorded of it to its trash; Usage keeps what it spent.",
-  some: "Sessions under \"Seen through the gateway\" have no {agent} files on this computer, so they can't be resumed here. Delete takes one off this list and moves any conversation magpie recorded of it to its trash; Usage keeps what it spent.",
+  note: "These {agent} sessions were seen only through magpie's gateway: {agent}'s own files of them aren't on this computer (it may run on another one, in a container or with another config folder). Resume copies the command that picks one up wherever its agent keeps the session — in that container or config folder, not here when it only ever ran elsewhere. Delete takes one off this list and moves any conversation magpie recorded of it to its trash; Usage keeps what it spent.",
+  some: "Sessions under \"Seen through the gateway\" have no {agent} files on this computer. Resume copies the command that picks one up wherever its agent keeps the session; here that only works for one that ran on this computer in a container or with another config folder. Delete takes one off this list and moves any conversation magpie recorded of it to its trash; Usage keeps what it spent.",
   size: "{size} recorded",
   confirm: "A session seen only through the gateway leaves this list, and any conversation magpie recorded of it is moved to magpie's trash ({dir}): Trash puts it back. {agent}'s own files elsewhere are not touched, and Usage keeps what it spent. One with a request in the last minute is left alone.",
   expire: "Conversations magpie recorded through the gateway still expire after {days} here, and Delete saved conversations… erases them too.",
@@ -92,7 +93,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const rowA = view.locator(`.sm-sess`).filter({ hasText: A });
       await rowA.waitFor();
 
-      // why it can't be resumed and what Delete takes, not "read only"
+      // where a Resume picks it up and what Delete takes, not "read only"
       const notes = (await view.locator(".sm-note:not(.sm-speed-note)").allTextContents()).map((x) => x.trim());
       assert.deepEqual(notes, [await tr(KEYS.note, { agent: "Claude Code" })]);
       // grouped as seen through the gateway, with no path
@@ -104,7 +105,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       assert(subA.includes(await tr(KEYS.size, { size: "2 KB" })) || subA.includes(await tr(KEYS.size, { size: "2.0 KB" })), `recorded size in ${subA}`);
       const subB = (await view.locator(".sm-sess").filter({ hasText: B }).locator(".sub").first().textContent());
       assert(!/\b0 B\b/.test(subB), `no 0 B in ${subB}`);
-      assert.equal(await rowA.locator(".sess-resume").count(), 0, "can't be resumed here");
+      // resumed where its agent keeps it, by a command copied from the row
+      const resA = rowA.locator(".sess-resume");
+      assert.equal(await resA.count(), 1, "resumed where its agent keeps it");
+      assert((await resA.getAttribute("title")).includes("claude --resume " + A), `resume title: ${await resA.getAttribute("title")}`);
 
       // Delete asks; Cancel sends nothing, and the page stays put
       const top = (l) => l.evaluate((e) => e.getBoundingClientRect().top);

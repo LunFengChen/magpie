@@ -237,9 +237,13 @@ skipping. Claude's `parseVersions` entry re-reads older parses once. An
 ordinary subagent has no marker and keeps every reply. Calls were already
 counted once, by message id. See `TestClaudeForkSubagentCountsParentReplyOnce`
 (#3735).
-Gateway projections have no path,
-resume command or terminal action: the agent's own files of them are not on
-this computer. Their rows carry `gateway: true`; the Sessions page groups them
+Gateway projections have no path or
+terminal action — the agent's own files of them are not on this computer —
+but they do carry a resume command (`externalSession`'s `resumeFor` without
+a folder), the one that picks the session up wherever its agent keeps it:
+here for one that ran on this computer in a container or with another config
+folder, not for one that only ever ran elsewhere, and the Sessions page's
+explainer says so. Their rows carry `gateway: true`; the Sessions page groups them
 under "Seen through the gateway" rather than "No folder", and their size is the
 text magpie recorded of them (`sessions.GatewaySizes`), shown only when there
 is some. The overview's top summaries (`MergeExternalStats`) carry
@@ -408,8 +412,9 @@ so a list that assembles hundreds of native Desktop sessions stats them once
 and a rename in Desktop shows within a second. The names reach the native
 Desktop sessions (`assemble`), every gateway list (`MergeExternal`), the stats
 summaries (`MergeExternalStats`), Routing's `/api/gateway/session-titles`
-(`Titles`) and the Context page. It does not grant resume or native transcript
-capabilities to a gateway row. Verification: `TestDesktopSessionTitles`,
+(`Titles`) and the Context page. It does not grant native transcript
+capabilities to a gateway row, and a `claude-desktop` row itself has no
+resume at all, the app having no CLI of its own. Verification: `TestDesktopSessionTitles`,
 `TestDesktopSessionTitleIdentity`, `TestDesktopSessionTitleHandles`,
 `TestDesktopSessionTitleInStats`, `TestDesktopTitlesReadOncePerList`,
 `TestDesktopSessionTitlesOnPages`.
@@ -1454,6 +1459,38 @@ and `TestGatewayConversationClientRequestPrefixedSession` for the two rules abov
 `TestGatewayRestoreRefusesForeignItems`; browser
 `gateway-conversations.test.cjs`, `sessions-talk.test.cjs`,
 `sessions-gateway-delete.test.cjs`, and locale checks.
+
+## Session notes, and resuming without permission prompts
+
+A session carries a note of the user's own (备注: which task the session
+is for), kept on this computer in `session-notes.json` beside the settings
+([`notes.go`](../../internal/sessions/notes.go)), never written into the
+agent's own files: a session seen only through the gateway has none here
+to write. `POST /api/sessions/note` `{agent, id, note}` sets it, an empty
+one taking it away, capped at 500 runes (`SetNote`); a note is never
+checked against the sessions listed, a mistyped id costing a few bytes of
+nothing. Each row of `/api/sessions/manage` carries its `note`
+(`NoteOf`), the Sessions page shows it under the session's title and edits
+it in magpie's own dialog from the session's details, and the filter
+finds a session by it. Deleting a session keeps its note: it comes back
+with the session on a restore.
+
+Settings › General's Resume sessions row (`resumeSkipPermissions`,
+this computer's own in `KeepOwn` and kept across a save the row isn't in
+by `settingsapi.Merge`) makes every resume the one that skips the agent's
+permission prompts: claude's and agy's `--dangerously-skip-permissions`
+after the binary, codex's `--dangerously-bypass-approvals-and-sandbox`
+after its `resume` subcommand (`skipFlagOf`). It is never the default: the
+agent stops asking before it writes files or runs commands. `resumeSkipping`
+adds the flag to the plain command rather than building it again, so an omp
+profile, the variables an agy session started on and the WSL wrap are kept
+in it; an agent with no such flag (its `resume_skip` is "") falls back to
+the plain command. Each row's `resume` and `resume_skip` are both in the
+list, the page picking by the setting; Open in terminal applies the same on
+the server, after `ResumeNow`'s provider correction. Verification:
+`TestResumeSkipping`, `TestExternalSessionResumes`, `TestSessionsNoteOnTheRows`,
+`TestSessionsGatewayRowsResume`, `TestNoteRoundTrip`; browser
+`sessions-resume-notes.test.cjs`, `sessions-gateway-delete.test.cjs`.
 
 ## Carrying a session on in another agent
 

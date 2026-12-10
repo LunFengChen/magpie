@@ -321,6 +321,10 @@
         <div class="who"><div class="name" data-t>Session terminal</div><div class="sub" data-t>The terminal a session opens in</div></div>
         <button type="button" id="sessionTerminalSelect" class="sess-pick session-terminal-select" aria-label="Session terminal" aria-haspopup="menu" aria-expanded="false" data-ta></button>
       </div>
+      <div class="row pref" id="sessionResumeModeRow" data-feature="sessions">
+        <div class="who"><div class="name" data-t>Resume sessions</div><div class="sub" data-t>Whether a session is resumed skipping its agent's permission prompts, for the agents that have such a flag (Claude Code, Codex, agy). Skipping, it never asks before writing files or running commands.</div></div>
+        <div id="sessionResumeModeSegs"></div>
+      </div>
     </div>
     <details class="adv-fold prefs-more" id="generalMore" hidden>
       <summary data-t>Advanced</summary>

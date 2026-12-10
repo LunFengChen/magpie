@@ -9,6 +9,7 @@
 window.sessionTerminalShows = (s) => !web && (document.body.classList.contains("mac") || !!s?.terminalApps?.length);
 
 function renderSessionTerminal(s, keep) {
+  renderSessionResumeMode(s, keep);
   const row = $("#sessionTerminalRow");
   const mac = document.body.classList.contains("mac");
   const apps = [...(s.terminalApps || [])];
@@ -41,6 +42,21 @@ function renderSessionTerminal(s, keep) {
       savePrefs({ ...keep, sessionTerminal: v === "system" ? "" : v });
     }, "Session terminal", "sess-menu");
   };
+}
+
+// renderSessionResumeMode: whether a session resumes skipping its agent's
+// permission prompts (settings.ResumeSkipPermissions). The Sessions page's
+// Resume copies and Open in terminal runs the command it draws from.
+function renderSessionResumeMode(s, keep) {
+  const box = $("#sessionResumeModeSegs");
+  if (!box) return;
+  const on = !!s?.resumeSkipPermissions;
+  box.replaceChildren(segs([["off", t("Ask as the agent does")], ["on", t("Skip permission prompts")]], on ? "on" : "off", (v) => {
+    // not in prefsKeep, so the choice is sent only when this row flips
+    // it: a save of the rest of the page never carries it (the server's
+    // Merge keeps it then), and app.js's budget buys nothing here
+    if ((v === "on") !== on) savePrefs({ ...keep, resumeSkipPermissions: v === "on" });
+  }));
 }
 
 // renderSessionReads: which agents' own session history magpie reads

@@ -22,6 +22,11 @@
 .sm-toset { flex: none; white-space: nowrap; }
 .sm-body { display: flex; flex-direction: column; gap: 8px; flex: none; }
 .sm-note { margin: 0 2px; }
+/* the user's own note under a session's title, tinted so a scan of the
+   titles tells the sessions apart */
+.sm-note-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent, var(--fg-2)); opacity: .92; }
+.sm-note-val { overflow-wrap: anywhere; }
+.sess-note-btn { height: 22px; padding: 0 8px; font-size: 11.5px; }
 /* where a session said what was searched for, the words themselves marked */
 .row .sub.sm-hit { color: var(--fg-2); }
 .sm-hit mark { background: var(--accent-soft); color: var(--fg); border-radius: 3px; padding: 0 1px; font-weight: calc(500 + var(--ui-shift, 0)); }

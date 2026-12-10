@@ -44,6 +44,8 @@ type managedJSON struct {
 	// Keys: the gateway's other "agent|id" keys for it than its own
 	// (sessions.GatewayKeys), for the page to find its speed by
 	Keys []string `json:"keys,omitempty"`
+	// Note: the user's own line on the session (sessions.SetNote)
+	Note string `json:"note,omitempty"`
 }
 
 // otherKeys are s's gateway keys but its own agent|id.
@@ -148,6 +150,27 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 			return
 		}
 		writeJSON(rw, map[string]bool{"recording": settings.Shared().GatewayConversations})
+	})
+	// note is the user's own line on a session (which task it is for), an
+	// empty one taking it away. Whether the session is listed is never
+	// checked: the note is the user's, and a line on an id nothing lists
+	// costs a few bytes of nothing.
+	mux.HandleFunc("POST /api/sessions/note", func(rw http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Agent string `json:"agent"`
+			ID    string `json:"id"`
+			Note  string `json:"note"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 4096)).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		note, err := sessions.SetNote(in.Agent, in.ID, strings.TrimSpace(in.Note))
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, map[string]string{"note": note})
 	})
 	// speeds: each session's output speed now (gateway.Speeds), for the
 	// page's curves while it is open. Not under /api/sessions, which
@@ -287,9 +310,10 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 				}
 			}
 			vias := usage.Vias(since.Add(-time.Minute))
+			noteOf := sessions.NoteOf()
 			for _, s := range list {
 				s.Path = tilde(s.Path)
-				out.Sessions = append(out.Sessions, managedJSON{Managed: s, Via: viaOf(vias, s.Session), Keys: otherKeys(s.Session)})
+				out.Sessions = append(out.Sessions, managedJSON{Managed: s, Via: viaOf(vias, s.Session), Keys: otherKeys(s.Session), Note: noteOf(s.Agent, s.ID)})
 			}
 			sizes := sessions.GatewaySizes()
 			for _, g := range gateway {
@@ -300,7 +324,7 @@ func sessionManageRoutes(mux *http.ServeMux, w Windows) {
 				addCodexModelEffort(&s, modelEffort)
 				// its size is the conversation text magpie recorded of it
 				m := sessions.Managed{Session: s, Deletable: true, Size: sizes(s.Agent, s.ID)}
-				out.Sessions = append(out.Sessions, managedJSON{Managed: m, Via: vias.Of(s.Agent + "|" + s.ID)})
+				out.Sessions = append(out.Sessions, managedJSON{Managed: m, Via: vias.Of(s.Agent + "|" + s.ID), Note: noteOf(s.Agent, s.ID)})
 			}
 			sort.SliceStable(out.Sessions, func(i, j int) bool {
 				return out.Sessions[i].Last.After(out.Sessions[j].Last)

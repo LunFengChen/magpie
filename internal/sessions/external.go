@@ -130,6 +130,12 @@ func externalSession(e ExternalSession, names map[string]string) Session {
 		name = names[e.Agent+"|"+e.ID]
 	}
 	s := Session{ReadOnly: true, Gateway: true, Transcript: true, Agent: e.Agent, ID: e.ID, Title: cmp.Or(name, e.Title, e.ID), Start: e.Start, Last: e.Last, Models: []Model{}, Unpriced: e.Unpriced}
+	// no folder of the session is known, so the command picks it up from
+	// wherever it runs; it can only work where the agent keeps a file of
+	// this session — here when it ran on this computer in a container or
+	// with another config folder, not when it was only ever remote
+	s.Resume = resumeFor("", e.Agent, e.ID, "", "")
+	s.ResumeSkip = resumeSkipping(s.Resume)
 	for _, m := range e.Models {
 		s.Models = append(s.Models, Model{Model: m.Model, Tokens: m.Tokens, Cost: m.Cost, Priced: m.Priced})
 		s.Tokens.add(m.Tokens)

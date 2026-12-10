@@ -392,9 +392,22 @@ func sessionRoutes(mux *http.ServeMux, w Windows) {
 			return
 		}
 		s, ok := sessions.Find(in.Agent, in.ID)
+		if !ok {
+			// one seen only through the gateway has no file here; its
+			// resume is the command that picks it up where its agent keeps
+			// it, as its row shows it
+			if g, found := usage.GatewaySessionByID(in.Agent, in.ID, nil); found {
+				s, ok = gatewaySession(g), true
+			}
+		}
 		run := s.Resume
 		if ok && in.In == "" {
 			run = sessions.ResumeNow(s)
+			if settings.Shared().ResumeSkipPermissions {
+				if skip := sessions.ResumeSkipping(run); skip != "" {
+					run = skip
+				}
+			}
 		}
 		if in.In != "" {
 			run = ""

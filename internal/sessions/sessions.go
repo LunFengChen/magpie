@@ -138,7 +138,11 @@ type Session struct {
 	Cost     float64 `json:"cost"`     // USD at the effective price, for the priced models
 	Unpriced int     `json:"unpriced"` // models that spent tokens but have no known price
 	Resume   string  `json:"resume"`   // the command that picks the session up again
-	Path     string  `json:"path"`     // its (main) file
+	// ResumeSkip is Resume with the agent's skip-permissions flag added
+	// (settings.ResumeSkipPermissions), "" where the agent has none magpie
+	// knows of: the page falls back to Resume for it.
+	ResumeSkip string `json:"resume_skip,omitempty"`
+	Path       string `json:"path"` // its (main) file
 	// App is the agent the session ran in when it isn't the one whose files
 	// hold it: claude-desktop for a Claude Code session Claude Desktop's Code
 	// tab ran (its entrypoint, desktopEntrypoint). Usage counts the session
@@ -2450,6 +2454,7 @@ func assemble(fs []file, price func(string) *catalog.Price, codexTitle func(stri
 	}
 	if !s.ReadOnly {
 		s.Resume = resumeFor(s.WSL, s.Agent, s.ID, s.Cwd, s.Path)
+		s.ResumeSkip = resumeSkipping(s.Resume)
 	}
 	s.Carry, s.Transcript = carries(s), readable(s)
 	if s.Transcript {
@@ -3442,6 +3447,69 @@ func resumeCommand(distro, agent, id, cwd, path string) string {
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// skipFlagOf is the flag that resumes an agent's session without its
+// permission prompts: claude's and agy's --dangerously-skip-permissions,
+// codex's --dangerously-bypass-approvals-and-sandbox. An agent not here
+// has no such flag magpie knows of, and its rows fall back to the plain
+// command.
+var skipFlagOf = map[string]string{
+	"claude": "--dangerously-skip-permissions",
+	"agy":    "--dangerously-skip-permissions",
+	"codex":  "--dangerously-bypass-approvals-and-sandbox",
+}
+
+// resumeSkipping is a resume command with the agent's skip-permissions
+// flag added, "" when cmd has no binary of one of those agents in it.
+// codex's is a flag of its resume subcommand (clap takes it anywhere after
+// "resume"); claude's and agy's are top-level, right after the binary.
+// Asking it of the plain command, rather than building it again, keeps
+// what resumeCommand knows of the agent (an omp profile, the variables an
+// agy session started on, the WSL wrap) in the variant.
+func resumeSkipping(cmd string) string {
+	if cmd == "" {
+		return ""
+	}
+	// a WSL resume is its own wrap around the same inner command, which
+	// the binary's token still heads
+	inner := cmd
+	if at := strings.LastIndex(cmd, " && "); at >= 0 {
+		inner = cmd[at+len(" && "):]
+	}
+	for agent, flag := range skipFlagOf {
+		var bin string
+		switch agent {
+		case "claude":
+			bin = "claude "
+		case "agy":
+			bin = "agy "
+		case "codex":
+			bin = "codex "
+		}
+		// the binary after any prefix (cd … &&, a WSL or env wrap), but
+		// not inside another word
+		at := strings.LastIndex(inner, bin)
+		if at < 0 || strings.Contains(inner[at+len(bin):], flag) {
+			continue
+		}
+		if agent == "codex" {
+			// after "resume", so the command reads as the subcommand's
+			if strings.HasPrefix(inner[at+len(bin):], "resume ") {
+				pos := at + len(bin) + len("resume ")
+				return cmd[:len(cmd)-len(inner)] + inner[:pos] + flag + " " + inner[pos:]
+			}
+			continue
+		}
+		pos := at + len(bin)
+		return cmd[:len(cmd)-len(inner)] + inner[:pos] + flag + " " + inner[pos:]
+	}
+	return ""
+}
+
+// ResumeSkipping is resumeSkipping exported for the GUI's Open in
+// terminal, which picks the plain command or this one by
+// settings.ResumeSkipPermissions.
+func ResumeSkipping(cmd string) string { return resumeSkipping(cmd) }
 
 // Find is a session by agent and id: a listed one, else one Get finds
 // under agent:id. One nothing was said in is found too, as ListAgent lists

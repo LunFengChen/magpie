@@ -56,7 +56,9 @@ func TestGatewayConversationAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, body := manage()
-	if !list.Recording || !list.Recorded || len(list.Sessions) != 1 || !list.Sessions[0].Gateway || !list.Sessions[0].Transcript || !list.Sessions[0].ReadOnly || list.Sessions[0].Resume != "" {
+	// a session seen only through the gateway resumes where its agent keeps
+	// it: opencode's is its --session command
+	if !list.Recording || !list.Recorded || len(list.Sessions) != 1 || !list.Sessions[0].Gateway || !list.Sessions[0].Transcript || !list.Sessions[0].ReadOnly || list.Sessions[0].Resume != "opencode --session remote-only" {
 		t.Fatalf("listing: %s", body)
 	}
 	w := request("GET", "/api/sessions/transcript?agent=opencode&id=remote-only", "")

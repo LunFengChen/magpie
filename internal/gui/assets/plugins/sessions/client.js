@@ -285,7 +285,7 @@ magpie.plugin("sessions", (ctx) => {
   const shown = () => {
     const q = query.trim().toLowerCase();
     const list = data?.sessions || [];
-    return q ? list.filter((s) => hitOf(s) || [s.title, s.cwd, s.id, ...(s.models || []).map((m) => m.model)].some((x) => (x || "").toLowerCase().includes(q))) : list;
+    return q ? list.filter((s) => hitOf(s) || [s.title, s.note, s.cwd, s.id, ...(s.models || []).map((m) => m.model)].some((x) => (x || "").toLowerCase().includes(q))) : list;
   };
 
   // filterBy makes v the filter's words; now (Enter, Escape) searches what
@@ -824,8 +824,8 @@ magpie.plugin("sessions", (ctx) => {
     }
     if (a && data.sessions.some((s) => s.gateway)) {
       box.append(el("p", "usage-note sm-note sm-gw-note", t(data.sessions.every((s) => s.gateway)
-        ? "These {agent} sessions were seen only through magpie's gateway: {agent}'s own files of them aren't on this computer (it may run on another one, in a container or with another config folder), so they can't be resumed here. Delete takes one off this list and moves any conversation magpie recorded of it to its trash; Usage keeps what it spent."
-        : "Sessions under \"Seen through the gateway\" have no {agent} files on this computer, so they can't be resumed here. Delete takes one off this list and moves any conversation magpie recorded of it to its trash; Usage keeps what it spent.", { agent: a.name })));
+        ? "These {agent} sessions were seen only through magpie's gateway: {agent}'s own files of them aren't on this computer (it may run on another one, in a container or with another config folder). Resume copies the command that picks one up wherever its agent keeps the session — in that container or config folder, not here when it only ever ran elsewhere. Delete takes one off this list and moves any conversation magpie recorded of it to its trash; Usage keeps what it spent."
+        : "Sessions under \"Seen through the gateway\" have no {agent} files on this computer. Resume copies the command that picks one up wherever its agent keeps the session; here that only works for one that ran on this computer in a container or with another config folder. Delete takes one off this list and moves any conversation magpie recorded of it to its trash; Usage keeps what it spent.", { agent: a.name })));
     }
     // output speed is measured as the reply streams through the gateway; a
     // session file has no per-token times, so with none of the rows measured
@@ -1319,6 +1319,15 @@ magpie.plugin("sessions", (ctx) => {
     return b;
   }
 
+  // resumeOf is the command a session's Resume copies: the plain one, or
+  // the one skipping permission prompts (claude's and agy's
+  // --dangerously-skip-permissions, codex's --dangerously-bypass-…) while
+  // Settings asks for it (resumeSkipPermissions) and the agent has such a
+  // flag — s.resume_skip is "" for one that doesn't, so it falls back to
+  // the plain command. Open in session terminal applies the same on the
+  // server.
+  const resumeOf = (s) => (prefs?.resumeSkipPermissions && s.resume_skip) || s.resume;
+
   // lanes says which of a row's controls some session of the list has, so
   // a row without one keeps its room and every row's columns line up
   const laneOf = new WeakMap();
@@ -1364,6 +1373,13 @@ magpie.plugin("sessions", (ctx) => {
     }
     const who = el("div", "who");
     who.append(el("div", "name", s.title || t("(no prompt)")));
+    // the user's own line on the session (备注) goes right under its
+    // title, so two sessions with alike first prompts are told apart
+    if (s.note) {
+      const note = el("div", "sub sm-note-line", s.note);
+      note.title = s.note;
+      who.append(note);
+    }
     const sub = el("div", "sub", [ago(s.last), sessModelsText(s), s.messages ? t(s.messages === 1 ? "{n} message" : "{n} messages", { n: s.messages }) : "",
       // a gateway session's size is the conversation magpie recorded of it,
       // and none is said when it recorded none; its title is its id already
@@ -1393,10 +1409,11 @@ magpie.plugin("sessions", (ctx) => {
       res.dataset.wide = t("Resume");
       res.dataset.wide2 = t("Copied");
 
-      res.title = t("Copy the command that resumes it: {cmd}", { cmd: s.resume });
+      const cmd = resumeOf(s);
+      res.title = t("Copy the command that resumes it: {cmd}", { cmd });
       res.onclick = async (e) => {
         e.stopPropagation();
-        await copy(s.resume, t("Resume command"));
+        await copy(cmd, t("Resume command"));
         res.textContent = t("Copied");
         res.classList.add("done");
         clearTimeout(res.copiedT);
@@ -1549,6 +1566,76 @@ magpie.plugin("sessions", (ctx) => {
     return wrap;
   }
 
+  // askNote edits the user's own line on a session (备注), empty taking
+  // it away. Saved, the row's note line and this detail's are drawn with
+  // what the server kept, without the list being read again.
+  function askNote(s) {
+    const ed = el("div", "editor sm-ask");
+    const h = el("div", "ehead");
+    h.append(icon(current()?.icon || "claude"), el("b", "", s.note ? t("Edit note") : t("Add note")));
+    ed.append(h, el("p", "sub sm-ask-path", s.title || s.id));
+    const label = el("label", "sm-ask-field", t("Note"));
+    const input = el("input", "");
+    input.type = "text";
+    input.value = s.note || "";
+    input.maxLength = 500;
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.placeholder = t("Which task this session is for");
+    input.style.width = "100%";
+    label.append(input);
+    ed.append(label, el("p", "sm-ask-small", t("Kept in magpie on this computer only; the session's own files are never written.")));
+    const bar = el("div", "bar");
+    const cancel = el("button", "text", t("Cancel"));
+    const go = el("button", "text primary", s.note ? t("Save") : t("Add"));
+    cancel.type = go.type = "button";
+    cancel.onclick = (e) => { e.stopPropagation(); closeConfirmAsk(); };
+    const save = async () => {
+      go.disabled = cancel.disabled = input.disabled = true;
+      go.classList.add("busy");
+      try {
+        const out = await api("sessions/note", { agent: s.agent, id: s.id, note: input.value });
+        s.note = out.note;
+        const inRow = page.querySelector(`.sm-sess[data-id="${CSS.escape(s.id)}"]`);
+        const row = inRow?.querySelector(".sm-note-line");
+        if (out.note) {
+          if (row) { row.textContent = row.title = out.note; }
+          else {
+            const note = el("div", "sub sm-note-line", out.note);
+            note.title = out.note;
+            inRow?.querySelector(".who .name")?.after(note);
+          }
+          status(t("Note saved"), "ok");
+        } else {
+          row?.remove();
+          status(t("Note removed"), "ok");
+        }
+        // the open detail's own line, and its Edit/Add, follow too
+        const det = inRow?.closest(".sm-item")?.querySelector(".sess-detail");
+        if (det) {
+          const val = det.querySelector(".sm-note-val");
+          if (val) val.textContent = out.note || t("None");
+          const btn = det.querySelector(".sess-note-btn");
+          if (btn) btn.textContent = out.note ? t("Edit") : t("Add");
+        }
+        closeConfirmAsk();
+      } catch (err) {
+        status(err.message, "err");
+        go.disabled = cancel.disabled = input.disabled = false;
+        go.classList.remove("busy");
+      }
+    };
+    go.onclick = (e) => { e.stopPropagation(); save(); };
+    input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } };
+    bar.append(el("span", "grow"), cancel, go);
+    ed.append(bar);
+    confirmAsk = ed;
+    openModal(ed);
+    $("#modal").classList.add("lib");
+    input.focus({ preventScroll: true });
+    input.select();
+  }
+
   function details(s) {
     const d = el("div", "sess-detail");
     const line = (k, v, extra) => {
@@ -1561,7 +1648,13 @@ magpie.plugin("sessions", (ctx) => {
     if (s.wsl) line("WSL", s.wsl);
     if (s.cwd) line(t("Folder"), s.cwd);
     line(t("Session ID"), s.id, copyBtn(s.id, t("Session id")));
-    if (s.resume) line(t("Resume"), el("code", "", s.resume), copyBtn(s.resume, t("Resume command")));
+    {
+      const b = el("button", "text sess-note-btn", s.note ? t("Edit") : t("Add"));
+      b.type = "button";
+      b.onclick = (e) => { e.stopPropagation(); askNote(s); };
+      line(t("Note"), el("span", "v sm-note-val", s.note || t("None")), b);
+    }
+    if (s.resume) line(t("Resume"), el("code", "", resumeOf(s)), copyBtn(resumeOf(s), t("Resume command")));
     for (const c of s.carry || []) {
       const agent = agentOf(c.agent).name;
       if (!c.convert) line(t("Continue in {agent}", { agent }), el("code", "", c.command), copyBtn(c.command, t("Command")));
