@@ -701,14 +701,19 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				// the client is kept alive while the upstream says
 				// nothing at all, its first event yet to come too: the
 				// upstream's 200 is in, and a holdWriter holds what is
-				// written for another candidate to answer still
+				// written for another candidate to answer still. Kept
+				// alive is all keepThroughSilence does, though: nothing
+				// in the chain ends a read whose upstream died without
+				// a byte (stall.go), so the watch does — the bytes pass
+				// through its tally, the scanner reading them for it
+				stall := watchStall(res.Body)
 				var wmu sync.Mutex
 				heard, stopKeep := keepThroughSilence(keepaliveEvery, &wmu, func() {
 					if failed == "" && !cut && !relooped && sw.quiet() >= keepaliveEvery/2 {
 						enc.keepalive()
 					}
 				})
-				serr = readSSEAlive(rd, func(_, data string) error {
+				serr = readSSEAlive(stall.counted(rd), func(_, data string) error {
 					wmu.Lock()
 					defer wmu.Unlock()
 					heard()
@@ -736,11 +741,17 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 					alive()
 				})
 				stopKeep()
+				stall.stop()
 				res.Body.Close()
 				if errors.Is(serr, errStreamCut) || errors.Is(serr, errDoneSaid) {
 					// a cut's error event is in hand; a [DONE] said
 					// the reply over: neither is the read's to fail on
 					serr = nil
+				} else if why := stall.why(); why != nil && serr != nil && r.Context().Err() == nil {
+					// the read ended because the watch closed the dead
+					// connection: said as the stall it is, not the bare
+					// "read on closed response body" the transport gives
+					serr = why
 				}
 				// a Chat reply that carried nothing at all but counted
 				// its usage is an empty one (chatTail.void), told below,

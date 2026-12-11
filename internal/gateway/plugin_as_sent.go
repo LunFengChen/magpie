@@ -200,11 +200,17 @@ func (s *Server) relayAsSent(w http.ResponseWriter, r *http.Request, p provider.
 	// a message_start that counts no prompt tells the request's estimate
 	// (start_usage.go)
 	fill := startFillFor(proto, sse, body)
+	// a silent upstream is ended as the failure it is (stall.go):
+	// nothing in the chain — the transport, the plugin host — answers a
+	// hung connection with an error of its own
+	stall := watchStallSSE(sse, res.Body)
+	defer stall.stop()
 	buf := make([]byte, 32<<10)
 	var rerr error
 	for {
 		n, err := rd.Read(buf)
 		if n > 0 {
+			stall.heard(n)
 			sniff.write(buf[:n])
 			out := buf[:n]
 			if fill != nil {
@@ -218,6 +224,11 @@ func (s *Server) relayAsSent(w http.ResponseWriter, r *http.Request, p provider.
 			}
 		}
 		if err != nil {
+			// a clean end stays one even if the watch fired beside it;
+			// any other read error the watch caused is said as the stall
+			if why := stall.why(); why != nil && err != io.EOF && r.Context().Err() == nil {
+				err = why
+			}
 			rerr = err
 			break
 		}

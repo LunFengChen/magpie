@@ -10182,6 +10182,11 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	defer putPassBuf(bufp)
 	buf := *bufp
 	var rerr error
+	// a silent upstream is ended as the failure it is (stall.go):
+	// nothing in the chain answers a hung connection with an error of
+	// its own, and the read below would wait on one for good
+	stall := watchStallSSE(sse, res.Body)
+	defer stall.stop()
 	// atLine says whether what the client has ends a line, so what is
 	// appended below begins one of its own: appended after a line still
 	// pending, an event's name lands inside that line's data, and the
@@ -10282,6 +10287,7 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	for {
 		n, err := rd.Read(buf)
 		if n > 0 {
+			stall.heard(n)
 			sniff.write(buf[:n])
 			if proto == provider.Chat && sse && gather == nil && sniff.u.Stop != "" && !sniff.tail.said() {
 				// the reply's end is in this or a later read, and nothing
@@ -10358,6 +10364,11 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			}
 		}
 		if err != nil {
+			// a clean end stays one even if the watch fired beside it;
+			// any other read error the watch caused is said as the stall
+			if why := stall.why(); why != nil && err != io.EOF && r.Context().Err() == nil {
+				err = why
+			}
 			rerr = err
 			break
 		}
@@ -12543,13 +12554,22 @@ func (s *Server) translate(w http.ResponseWriter, r *http.Request, p provider.Pr
 		spent = spent || spends(ev)
 		col.add(ev)
 	}))
-	err = readSSE(rd, func(_, data string) error {
+	// read gathered though it is, this is the same live upstream a
+	// streamed translate reads: a dead one hangs the client whole,
+	// nothing of it ever sent (stall.go)
+	stall := watchStall(res.Body)
+	err = readSSE(stall.counted(rd), func(_, data string) error {
 		tail.see([]byte(data))
 		found.see(actual, []byte(data))
 		u.add(Usage{Upstream: upstreamOf([]byte(data)), Tier: upstreamTier([]byte(data)), searches: found.count()})
 		ended = ended || replyEnds(actual, data, upstreamStop([]byte(data)))
 		return dec(data, see)
 	})
+	stall.stop()
+	if why := stall.why(); why != nil && err != nil && r.Context().Err() == nil {
+		// the read ended on the watch's close, not the upstream's words
+		err = why
+	}
 	// a Chat reply that carried nothing at all and no finish_reason, but
 	// counted its usage, is an empty one (chatTail.void), not one whose
 	// end alone was lost; one with no usage either is still a cut

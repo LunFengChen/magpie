@@ -1782,7 +1782,11 @@ func (s *Server) askTranslated(p provider.Provider, to provider.Protocol, model 
 					told = time.Now()
 				}
 			})
-			err := readSSEAlive(rd, func(_, data string) error {
+			// the searcher's stream is the same live upstream: dead
+			// without a byte, nothing ends the read and the search
+			// hangs until the one asking gives up (stall.go)
+			stall := watchStall(res.Body)
+			err := readSSEAlive(stall.counted(rd), func(_, data string) error {
 				mu.Lock()
 				defer mu.Unlock()
 				heard()
@@ -1808,6 +1812,10 @@ func (s *Server) askTranslated(p provider.Provider, to provider.Protocol, model 
 				}
 			})
 			stopKeep()
+			stall.stop()
+			if why := stall.why(); why != nil && err != nil && ctx.Err() == nil {
+				err = why
+			}
 			if err != nil && failed == nil && ctx.Err() == nil {
 				send(Event{Kind: KError, Text: nameOnce(p, err.Error())})
 			}
