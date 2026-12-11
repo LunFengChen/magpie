@@ -1409,11 +1409,19 @@ magpie.plugin("sessions", (ctx) => {
       res.dataset.wide = t("Resume");
       res.dataset.wide2 = t("Copied");
 
-      const cmd = resumeOf(s);
-      res.title = t("Copy the command that resumes it: {cmd}", { cmd });
+      res.title = t("Copy the command that resumes it: {cmd}", { cmd: resumeOf(s) });
+      // the tooltip names what it would copy, read with prefs when the
+      // pointer reaches it: a row outlives a settings change, and the
+      // title drawn here is whatever prefs held when the row was drawn
+      res.addEventListener("pointerenter", () => {
+        res.title = t("Copy the command that resumes it: {cmd}", { cmd: resumeOf(s) });
+      });
       res.onclick = async (e) => {
         e.stopPropagation();
-        await copy(cmd, t("Resume command"));
+        // the command is read when it is copied, not when the row was
+        // drawn: prefs (resumeSkipPermissions) is read only once Settings
+        // opens, and rows drawn before it carry no flag otherwise
+        await copy(resumeOf(s), t("Resume command"));
         res.textContent = t("Copied");
         res.classList.add("done");
         clearTimeout(res.copiedT);
@@ -1654,7 +1662,19 @@ magpie.plugin("sessions", (ctx) => {
       b.onclick = (e) => { e.stopPropagation(); askNote(s); };
       line(t("Note"), el("span", "v sm-note-val", s.note || t("None")), b);
     }
-    if (s.resume) line(t("Resume"), el("code", "", resumeOf(s)), copyBtn(resumeOf(s), t("Resume command")));
+    if (s.resume) {
+      // what is shown and what a copy takes are read when asked, as the
+      // row's Resume is: this panel may be drawn before prefs came
+      const code = el("code", "", resumeOf(s));
+      const b = copyBtn("", t("Resume command"));
+      b.onclick = (ev) => {
+        ev.stopPropagation();
+        const cmd = resumeOf(s);
+        code.textContent = cmd;
+        copy(cmd, t("Resume command"), b);
+      };
+      line(t("Resume"), code, b);
+    }
     for (const c of s.carry || []) {
       const agent = agentOf(c.agent).name;
       if (!c.convert) line(t("Continue in {agent}", { agent }), el("code", "", c.command), copyBtn(c.command, t("Command")));
@@ -2451,7 +2471,14 @@ magpie.plugin("sessions", (ctx) => {
     key: "sessions",
     title: "Sessions",
     mount(main) { page = main; },
-    open: () => load(),
+    open: () => {
+      // a session's Resume is copied skipping permission prompts while
+      // Settings asks for it, and prefs holds the answer — which only
+      // Settings' own opening reads otherwise, so a copy made before it
+      // ever opened carried no flag
+      if (!prefs) loadSettings().catch(() => {});
+      return load();
+    },
     relang: () => load(),
     reveal,
   });
