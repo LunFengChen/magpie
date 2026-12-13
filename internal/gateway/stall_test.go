@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -273,4 +274,60 @@ func TestSlowStartIsNoStall(t *testing.T) {
 		t.Error("the watch never fired once bytes had flowed")
 	}
 	w.stop()
+}
+
+// A client that asked a remote magpie for one Messages body has its reply
+// asked streamed and gathered here (wholeMessages), a read the relay
+// loop's own watch never reaches: its silence is the same dead
+// connection, ended within the watch's span instead of the gather
+// waiting on it for good.
+func TestGatheredWholeMessagesEndsAsStall(t *testing.T) {
+	fresh(t)
+	stallTestAfter(t, 300*time.Millisecond)
+	var attempts atomic.Int32
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/messages" {
+			http.NotFound(w, r)
+			return
+		}
+		attempts.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		io.WriteString(w, sse(
+			`data: {"type":"message_start","message":{"id":"msg_hung","content":[]}}`,
+			`data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+			`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial"}}`,
+		))
+		w.(http.Flusher).Flush()
+		// silent from here: hung, not ended — until the watch's close
+		<-r.Context().Done()
+	}))
+	t.Cleanup(remote.Close)
+	t.Setenv("XDG_CONFIG_HOME", testenv.TempDir(t))
+	t.Setenv("XDG_CACHE_HOME", testenv.TempDir(t))
+	if err := provider.Save(provider.Provider{ID: "office", Preset: provider.RemoteMagpiePreset, Key: "k", Chat: remote.URL, Anthropic: remote.URL, Models: []string{"m1"}}); err != nil {
+		t.Fatal(err)
+	}
+	local := httptest.NewServer(New().Handler())
+	t.Cleanup(local.Close)
+	start := time.Now()
+	res, err := local.Client().Post(local.URL+"/v1/messages", "application/json", strings.NewReader(`{"model":"office/m1","stream":false,"max_tokens":20,"messages":[{"role":"user","content":"hi"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	took := time.Since(start)
+	if !strings.Contains(string(b), "died silently") {
+		t.Fatalf("the stall isn't said in the reply: %d %s", res.StatusCode, b)
+	}
+	if res.StatusCode == 200 {
+		t.Fatalf("a stalled gather answered as if whole: %s", b)
+	}
+	// each try dies inside the watch's span (300ms here) and the walk
+	// asks the dead upstream again in place until its own patience ends,
+	// so the total is the patience's, far under the 90s a real try would
+	// wait for each attempt without the watch
+	if took > 10*time.Second {
+		t.Fatalf("the stall took %v to be ended over %d attempts", took, attempts.Load())
+	}
 }

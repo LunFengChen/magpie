@@ -9972,7 +9972,16 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 		if !sse {
 			res.Body = io.NopCloser(gb)
 		} else {
-			message, status, err := gatherMessages(gb)
+			// the gather reads the live stream where the relay loop
+			// doesn't run, so the silence watch is its own here
+			// (stall.go): a dead connection ends the reply as the
+			// failure it is instead of the read waiting on it for good
+			stall := watchStall(res.Body)
+			message, status, err := gatherMessages(stall.counted(gb))
+			stall.stop()
+			if why := stall.why(); why != nil && err != nil && r.Context().Err() == nil {
+				err = why
+			}
 			if err != nil {
 				msg := nameOnce(p, err.Error())
 				if r.Context().Err() != nil {
